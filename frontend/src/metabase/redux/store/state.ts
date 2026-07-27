@@ -28,9 +28,6 @@ export interface State {
   analyticsExport: AnalyticsExportState;
   app: AppState;
   auth: AuthState;
-  // NOTE: there is deliberately no `currentUser` key — the current user is not
-  // redux state. It lives in the `getCurrentUser` RTK Query cache; read it via
-  // `getUser`. Tests seed it through `StoreSeedState`.
   dashboard: DashboardState;
   embed: EmbedState;
   embeddingDataPicker: EmbeddingDataPickerState;

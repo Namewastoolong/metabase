@@ -25,12 +25,13 @@ export type QueryCacheSeed = {
  * store) keeps it fully synchronous and per-store: no cross-test leakage, and
  * reads resolve on the first render.
  *
- * Entries that already exist in the state are skipped. This is not just an
- * optimization: re-upserting an existing entry leaves it stuck `pending` (the
- * second upsert keeps the first requestId, so RTK rejects the fulfilled
- * write), and a forever-pending query silently defers every `invalidateTags`
- * under the api's default "delayed" invalidation behavior. Mock states
- * routinely pass through seeding twice (spec setup + render harness).
+ * Entries that already exist in the state are skipped, so seeding is
+ * idempotent. Mock states routinely pass through seeding twice (spec setup +
+ * render harness).
+ *
+ * Seeded entries are registered with the tags the endpoint's `providesTags`
+ * computes for them, exactly like a fulfilled fetch, so tag invalidation
+ * refetches or evicts them the same way it would in the app.
  *
  * Note: a seeded entry is `fulfilled`, so `useXQuery` hooks won't refetch on
  * mount. A test that needs to assert a fetch happened should drive the query

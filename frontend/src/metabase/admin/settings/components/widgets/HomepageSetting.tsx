@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { t } from "ttag";
 
-import { useLazyGetCurrentUserQuery } from "metabase/api";
 import { useAdminSetting } from "metabase/api/utils";
 import { trackCustomHomepageDashboardEnabled } from "metabase/common/analytics";
 import { DashboardSelector } from "metabase/common/components/DashboardSelector";
@@ -27,10 +26,6 @@ export function getHomepageMode(
 }
 
 export function HomepageSetting() {
-  // Changing the homepage settings also changes the current user server-side
-  // (`user.custom_homepage`), so refetch it after each save.
-  const [refetchCurrentUser] = useLazyGetCurrentUserQuery();
-
   const { value: customHomepage, updateSettings } =
     useAdminSetting("custom-homepage");
   const { value: customHomepageDashboardId } = useAdminSetting(
@@ -67,7 +62,6 @@ export function HomepageSetting() {
         "custom-homepage": false,
       });
     }
-    await refetchCurrentUser();
   };
 
   const handleDashboardChange = async (newDashboardId?: DashboardId) => {
@@ -79,7 +73,6 @@ export function HomepageSetting() {
     if (newDashboardId && wasUnset) {
       trackCustomHomepageDashboardEnabled("admin");
     }
-    await refetchCurrentUser();
   };
 
   return (

@@ -16,7 +16,6 @@ import {
   provideUserListTags,
   provideUserTags,
 } from "./tags";
-import { handleQueryFulfilled } from "./utils/lifecycle";
 
 export const userApi = Api.injectEndpoints({
   endpoints: (builder) => ({
@@ -49,15 +48,9 @@ export const userApi = Api.injectEndpoints({
         method: "GET",
         url: "/api/user/current",
       }),
-      // Deliberately no `user` tag: this cache entry is the app's current-user
-      // state, kept in sync by the explicit patches in the mutations below. A
-      // `user` id tag would evict it whenever any user mutation invalidates
-      // that tag, forcing refetches the old `currentUser` reducer never did.
-      //
-      // Like `getSessionProperties`, this mirrors the lifetime of the redux
-      // slice it replaced: once loaded, never garbage-collected (the endpoint
-      // takes no argument, so this is one immortal entry). `refetchCurrentUser`
-      // and logout's `resetApiState` still replace/clear it.
+      providesTags: (user) => (user ? [idTag("current-user", user.id)] : []),
+      // Don't garbage-collect the current user from the cache
+      // since it's used in many places and we don't want to refetch it unnecessarily.
       keepUnusedDataFor: Infinity,
     }),
     createUser: builder.mutation<User, CreateUserRequest>({
@@ -112,23 +105,14 @@ export const userApi = Api.injectEndpoints({
         url: `/api/user/${id}`,
         body,
       }),
+      // The id-scoped `current-user` tag only matches when the edited user is
+      // the viewer, so an admin editing someone else refetches nothing.
       invalidatesTags: (_, error, { id }) =>
-        invalidateTags(error, [listTag("user"), idTag("user", id)]),
-      onQueryStarted: (_, { dispatch, queryFulfilled }) =>
-        // keep the cached current user in sync when the user updates themselves
-        handleQueryFulfilled(queryFulfilled, (user) =>
-          dispatch(
-            userApi.util.updateQueryData(
-              "getCurrentUser",
-              undefined,
-              (draft) => {
-                if (draft?.id === user.id) {
-                  Object.assign(draft, user);
-                }
-              },
-            ),
-          ),
-        ),
+        invalidateTags(error, [
+          listTag("user"),
+          idTag("user", id),
+          idTag("current-user", id),
+        ]),
     }),
     getPasswordResetUrl: builder.mutation<
       { password_reset_url: string },
@@ -149,21 +133,7 @@ export const userApi = Api.injectEndpoints({
         url: `/api/user/${id}/modal/qbnewb`,
       }),
       invalidatesTags: (_, error, id) =>
-        invalidateTags(error, [idTag("user", id)]),
-      onQueryStarted: async (id, { dispatch, queryFulfilled }) => {
-        try {
-          await queryFulfilled;
-        } catch {
-          return;
-        }
-        dispatch(
-          userApi.util.updateQueryData("getCurrentUser", undefined, (draft) => {
-            if (draft?.id === id) {
-              draft.is_qbnewb = false;
-            }
-          }),
-        );
-      },
+        invalidateTags(error, [idTag("user", id), idTag("current-user", id)]),
     }),
   }),
 });

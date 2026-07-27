@@ -1,10 +1,7 @@
 import { useCallback, useState } from "react";
 import { jt, t } from "ttag";
 
-import {
-  useLazyGetCurrentUserQuery,
-  useUpdateSettingsMutation,
-} from "metabase/api";
+import { useUpdateSettingsMutation } from "metabase/api";
 import { trackCustomHomepageDashboardEnabled } from "metabase/common/analytics";
 import { DashboardSelector } from "metabase/common/components/DashboardSelector/DashboardSelector";
 import { Link } from "metabase/common/components/Link";
@@ -30,9 +27,6 @@ export const CustomHomePageModal = ({
   const [dashboardId, setDashboardId] = useState<DashboardId>();
   const dispatch = useDispatch();
   const [updateSettings] = useUpdateSettingsMutation();
-  // Setting a custom homepage also changes the current user server-side
-  // (`user.custom_homepage`), so refetch it after saving.
-  const [refetchCurrentUser] = useLazyGetCurrentUserQuery();
 
   const handleSave = async () => {
     await updateSettings({
@@ -65,7 +59,6 @@ export const CustomHomePageModal = ({
         canDismiss: false,
       }),
     );
-    await refetchCurrentUser();
     trackCustomHomepageDashboardEnabled("homepage");
   };
 
