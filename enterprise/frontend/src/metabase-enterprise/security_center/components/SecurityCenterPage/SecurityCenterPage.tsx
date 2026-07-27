@@ -41,7 +41,7 @@ const DEFAULT_FILTER: AdvisoryFilter = {
 const MAX_POLL_COUNT = 30;
 
 type SecurityCenterPageProps = {
-  location?: Location<{ open?: string }>;
+  location?: Location;
 };
 
 export function SecurityCenterPage({ location }: SecurityCenterPageProps = {}) {
@@ -57,7 +57,7 @@ export function SecurityCenterPage({ location }: SecurityCenterPageProps = {}) {
     useSyncSecurityAdvisoriesMutation();
   const [filter, setFilter] = useState<AdvisoryFilter>(DEFAULT_FILTER);
   const [settingsOpen, setSettingsOpen] = useState(
-    () => location?.query?.open === "notifications",
+    () => new URLSearchParams(location?.search).get("open") === "notifications",
   );
   const notificationConfig = useNotificationConfigState();
   const version = useSetting("version");

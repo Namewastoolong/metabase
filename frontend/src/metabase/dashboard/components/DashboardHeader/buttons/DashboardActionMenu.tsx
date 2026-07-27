@@ -1,4 +1,4 @@
-import { type MouseEvent, forwardRef, useState } from "react";
+import { type MouseEvent, forwardRef, useMemo, useState } from "react";
 import { c, t } from "ttag";
 
 import { ToolbarButton } from "metabase/common/components/ToolbarButton";
@@ -8,6 +8,7 @@ import { useRegisterShortcut } from "metabase/palette/hooks/useRegisterShortcut"
 import { PLUGIN_CACHING, PLUGIN_MODERATION } from "metabase/plugins";
 import { Link, type LinkProps, useRouter } from "metabase/router";
 import { Icon, Menu } from "metabase/ui";
+import { parseSearchQuery } from "metabase/utils/browser";
 
 import {
   AutoRefreshMenuItem,
@@ -50,9 +51,14 @@ const DashboardActionMenuInner = ({
     }
   };
 
+  const parameterQueryParams = useMemo(
+    () => parseSearchQuery(location?.search ?? ""),
+    [location?.search],
+  );
+
   const { refreshDashboard } = useRefreshDashboard({
     dashboardId: dashboard?.id ?? null,
-    parameterQueryParams: location?.query,
+    parameterQueryParams,
   });
 
   const moderationItems = PLUGIN_MODERATION.useDashboardMenuItems(

@@ -14,17 +14,16 @@ import { isSameNode } from "../../utils";
 import S from "./DependencyGraphPage.module.css";
 import { parseDependencyEntry } from "./utils";
 
-export type DependencyGraphPageQuery = {
-  id?: string;
-  type?: string;
-};
-
 type DependencyGraphPageProps = {
-  location?: Location<DependencyGraphPageQuery>;
+  location?: Location;
 };
 
 export function DependencyGraphPage({ location }: DependencyGraphPageProps) {
-  const entry = parseDependencyEntry(location?.query?.id, location?.query.type);
+  const searchParams = new URLSearchParams(location?.search);
+  const entry = parseDependencyEntry(
+    searchParams.get("id") ?? undefined,
+    searchParams.get("type") ?? undefined,
+  );
   const { defaultEntry, baseUrl } = useContext(
     PLUGIN_DEPENDENCIES.DependencyGraphPageContext,
   );

@@ -14,33 +14,27 @@ import { useSchemaPreferencesStore } from "../../components/SchemaViewer/hooks/u
 
 import { useRedirectToLastDatabase } from "./useRedirectToLastDatabase";
 
-type SchemaViewerPageQuery = {
-  "database-id"?: string;
-  "table-ids"?: string | string[];
-  schema?: string;
-};
-
 type SchemaViewerPageProps = {
-  location?: Location<SchemaViewerPageQuery>;
+  location?: Location;
 };
 
 export function SchemaViewerPage({ location }: SchemaViewerPageProps) {
   usePageTitle(t`Schema viewer`);
 
-  const rawDatabaseId = location?.query?.["database-id"];
-  const rawTableIds = location?.query?.["table-ids"];
-  const schema = location?.query?.schema;
+  const searchParams = new URLSearchParams(location?.search);
+  const rawDatabaseId = searchParams.get("database-id");
+  const schema = searchParams.get("schema") ?? undefined;
+  // Joined rather than kept as the array `getAll` returns, so the memo below has
+  // a stable dependency across renders.
+  const rawTableIds = searchParams.getAll("table-ids").join(",");
 
   const databaseId: DatabaseId | undefined =
     rawDatabaseId != null ? Number(rawDatabaseId) : undefined;
 
-  const tableIds: ConcreteTableId[] | undefined = useMemo(() => {
-    if (rawTableIds == null) {
-      return undefined;
-    }
-    const ids = Array.isArray(rawTableIds) ? rawTableIds : [rawTableIds];
-    return ids.map(Number);
-  }, [rawTableIds]);
+  const tableIds: ConcreteTableId[] | undefined = useMemo(
+    () => (rawTableIds === "" ? undefined : rawTableIds.split(",").map(Number)),
+    [rawTableIds],
+  );
 
   useRedirectToLastDatabase({ databaseId, schema });
 

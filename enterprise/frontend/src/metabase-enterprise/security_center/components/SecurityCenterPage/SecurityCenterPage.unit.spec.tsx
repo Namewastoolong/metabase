@@ -3,7 +3,10 @@ import fetchMock from "fetch-mock";
 
 import { setupRecentViewsAndSelectionsEndpoints } from "__support__/server-mocks";
 import { renderWithProviders, screen, within } from "__support__/ui";
-import { createMockSettingsState } from "metabase/redux/store/mocks";
+import {
+  createMockLocation,
+  createMockSettingsState,
+} from "metabase/redux/store/mocks";
 import type { Location } from "metabase/router";
 import type { Advisory } from "metabase-types/api";
 import { createMockVersion } from "metabase-types/api/mocks";
@@ -31,7 +34,7 @@ function setup(
     isError = false,
   }: {
     lastCheckedAt?: string | null;
-    location?: Location<{ open?: string }>;
+    location?: Location;
     isError?: boolean;
   } = {},
 ) {
@@ -429,10 +432,7 @@ describe("SecurityCenterPage", () => {
   describe("notification settings modal", () => {
     it("opens the modal when the 'open=notifications' query param is set", async () => {
       setup([], {
-        // Unjustified type cast. FIXME
-        location: {
-          query: { open: "notifications" },
-        } as Location<{ open?: string }>,
+        location: createMockLocation({ search: "?open=notifications" }),
       });
 
       expect(

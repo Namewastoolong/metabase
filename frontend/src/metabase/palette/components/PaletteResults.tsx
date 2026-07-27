@@ -6,7 +6,6 @@ import { t } from "ttag";
 import NoResults from "assets/img/no_results.svg";
 import { useShowOtherUsersCollections } from "metabase/common/hooks/use-show-other-users-collections";
 import { trackSearchClick } from "metabase/common/search/analytics";
-import type { Query } from "metabase/router";
 import { Link, queryToSearch } from "metabase/router";
 import {
   Flex,
@@ -19,6 +18,7 @@ import {
   Text,
   rem,
 } from "metabase/ui";
+import type { SearchQuery } from "metabase/utils/browser";
 import type { SearchResponse } from "metabase-types/api";
 
 import type { PaletteActionImpl } from "../types";
@@ -36,7 +36,7 @@ const FullSearchCTA = ({
   debouncedSearchTerm,
   onClick,
 }: {
-  locationQuery: Query;
+  locationQuery: SearchQuery;
   searchResults: SearchResponse;
   debouncedSearchTerm: string;
   onClick: () => void;
@@ -78,7 +78,7 @@ const FullSearchCTA = ({
 };
 
 type Props = Omit<StackProps, "children"> & {
-  locationQuery: Query;
+  locationQuery: SearchQuery;
   searchRequestId?: string;
   searchResults?: SearchResponse;
   liveSearchTerm: string;
