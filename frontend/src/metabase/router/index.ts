@@ -14,7 +14,6 @@ export * from "./use-navigate";
 export * from "./use-params";
 export * from "./use-router";
 export * from "./use-search-params";
-export * from "./with-route-props";
 export { getRawBrowserHistory } from "./v7/blocking-history";
 export {
   createLocationMirror,
