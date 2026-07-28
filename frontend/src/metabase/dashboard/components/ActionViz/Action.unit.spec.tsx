@@ -37,7 +37,7 @@ import {
 } from "metabase-types/api/mocks";
 
 import type { ActionProps } from "./Action";
-import Action from "./Action";
+import { Action } from "./Action";
 
 const DASHBOARD_ID = 123;
 const DASHCARD_ID = 456;
@@ -118,7 +118,9 @@ function createMockActionDashboardCard(
   });
 }
 
-type SetupOpts = Partial<ActionProps>;
+type SetupOpts = Omit<Partial<ActionProps>, "dashcard"> & {
+  dashcard?: ActionDashboardCard;
+};
 
 async function setup({
   database = DATABASE,
@@ -147,10 +149,7 @@ async function setup({
       dashboard={dashboard}
       dashcard={dashcard}
       settings={settings}
-      parameterValues={parameterValues}
       isSettings={false}
-      isEditingDashcard={false}
-      dispatch={jest.fn()}
       {...props}
     />,
     {
