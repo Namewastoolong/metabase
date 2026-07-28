@@ -1,7 +1,6 @@
 import type { ComponentType } from "react";
 import { isValidElementType } from "react-is";
 import { t } from "ttag";
-import _ from "underscore";
 
 import { isStorybookActive } from "metabase/env";
 import type {
@@ -135,8 +134,8 @@ export function getVisualizationTransformed(
 ) {
   // don't transform if we don't have the data
   if (
-    _.any(series, (s) => s.data == null) ||
-    _.any(series, (s) => s.error != null)
+    series.some((s) => s.data == null) ||
+    series.some((s) => s.error != null)
   ) {
     return {
       series,
@@ -217,7 +216,7 @@ export const extractRemappedColumns = (data: DatasetData) => {
     ...col,
     remapped_from_index:
       col.remapped_from != null
-        ? _.findIndex(data.cols, (c) => c.name === col.remapped_from)
+        ? data.cols.findIndex((c) => c.name === col.remapped_from)
         : undefined,
     remapping: col.remapped_to != null ? new Map() : undefined,
   }));
