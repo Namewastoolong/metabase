@@ -8,12 +8,14 @@
    [metabase-enterprise.serialization.v2.select :as select]
    [metabase-enterprise.serialization.v2.storage :as storage]
    [metabase-enterprise.serialization.v2.storage.files :as storage.files]
+   [metabase-enterprise.test :as met]
    [metabase.audit-app.core :as audit]
    [metabase.collections.test-utils :refer [personal-collection]]
    [metabase.core.core :as mbc]
    [metabase.lib-be.core :as lib-be]
    [metabase.lib.core :as lib]
    [metabase.lib.metadata :as lib.metadata]
+   [metabase.parameters.field-values :as params.field-values]
    [metabase.search.test-util :as search.tu]
    [metabase.serialization.core :as serialization]
    [metabase.test :as mt]
@@ -462,6 +464,29 @@
       (mt/with-temp [:model/Database _stub {:name "Stub DB"     :engine :postgres :is_stub true}
                      :model/Database _real {:name "Postgres DB" :engine :postgres}]
         (is (= #{"Postgres DB"} (ids-by-model "Database" (extract/extract {:no-settings true}))))))))
+
+(deftest field-values-export-takes-only-full-values-test
+  (testing "An export with list values takes the full FieldValues of a Field, never the advanced ones of a sandbox"
+    (met/with-gtaps! {:gtaps {:categories {:query (mt/mbql-query categories {:filter [:and [:> $id 3] [:< $id 6]]})}}}
+      (let [field-id (mt/id :categories :id)]
+        (t2/delete! :model/FieldValues :field_id field-id)
+        (t2/insert! :model/FieldValues {:type :full :field_id field-id :values [1 2 3]})
+        (is (= [4 5] (:values (params.field-values/get-or-create-field-values!
+                               (assoc (t2/select-one :model/Field :id field-id) :has_field_values :list))))
+            "premise: the sandboxed user gets only the values of the sandbox")
+        (is (= #{[:full false] [:advanced true]}
+               (t2/select-fn-set (juxt :type (comp some? :hash_key)) :model/FieldValues :field_id field-id))
+            "premise: the Field has its full FieldValues and the advanced ones of the sandbox")
+        ;; The sandbox runs on a copy of test-data with the same name, so a ref does not tell its Fields from the
+        ;; original's: assert on every exported FieldValues.
+        (let [fvs (map #(select-keys % [:field_id :type :values :hash_key])
+                       (by-model "FieldValues" (extract/extract {:include-field-values true :include-h2? true
+                                                                 :no-collections true :no-settings true
+                                                                 :no-transforms true})))]
+          (testing "the full FieldValues are exported"
+            (is (some #{{:field_id [(:name (mt/db)) "PUBLIC" "CATEGORIES" "ID"] :type :full :values [1 2 3]}} fvs)))
+          (testing "no advanced FieldValues are exported"
+            (is (= [] (filter #(or (= :advanced (:type %)) (:hash_key %)) fvs)))))))))
 
 (deftest xray-of-analytics-model-export-test
   (testing "X-rays of analytics models can be exported without errors"
