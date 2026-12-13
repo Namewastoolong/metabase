@@ -24,7 +24,6 @@
    [metabase.warehouses.core :as warehouses]
    [toucan2.core :as t2])
   (:import
-   (com.mchange.v2.c3p0 ComboPooledDataSource)
    (com.sun.net.httpserver HttpExchange HttpHandler HttpServer)
    (java.io File)
    (java.net InetSocketAddress)
@@ -265,14 +264,17 @@
               (mt/with-temp [:model/Database db {:engine  :presto-jdbc
                                                  :name    "Temp Presto JDBC unreadable tables DB"
                                                  :details details}]
-                (let [database (driver.u/ensure-lib-database db)
-                      ^ComboPooledDataSource pool (:datasource (sql-jdbc.conn/db->pooled-connection-spec database))]
-                  (is (= 1 (.getMaxPoolSize pool)))
-                  (is (= #{{:name "readable_table", :schema schema}
-                           {:name "readable_view", :schema schema}}
-                         (:tables (driver/describe-database :presto-jdbc database))))
-                  (is (zero? (.getNumFailedCheckoutsDefaultUser pool))
-                      "Discovery can probe tables without waiting for a second connection")))))
+                (let [database    (driver.u/ensure-lib-database db)
+                      data-source (mt/original-fn #'sql-jdbc.execute/do-with-resolved-connection-data-source)
+                      checkouts   (atom 0)]
+                  (mt/with-dynamic-fn-redefs [sql-jdbc.execute/do-with-resolved-connection-data-source
+                                              (fn [driver database options]
+                                                (swap! checkouts inc)
+                                                (data-source driver database options))]
+                    (is (= #{{:name "readable_table", :schema schema}
+                             {:name "readable_view", :schema schema}}
+                           (:tables (driver/describe-database :presto-jdbc database)))))
+                  (is (= 1 @checkouts))))))
           (finally
             (execute-ddl! drop-all)))))))
 
