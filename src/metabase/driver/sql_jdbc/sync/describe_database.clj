@@ -109,15 +109,12 @@
       false)))
 
 (defmethod sql-jdbc.sync.interface/have-select-privilege? :sql-jdbc
-  [driver ^Connection outer-conn table-schema table-name & {:keys [retry?]}]
+  [driver ^Connection outer-conn table-schema table-name & {:keys [retry? reuse-connection?]}]
   ;; Query completes = we have SELECT privileges
   ;; Query throws some sort of no permissions exception = no SELECT privileges
   (let [sql-args (simple-select-probe-query driver table-schema table-name)
-        ;; we must attempt to use a connection local to [[have-select-privilege?]],
-        ;; else if the connection closes, even if we manage to reopen it in this local context
-        ;; outer unrealized resultsets (like the [[all-schemas]] results) may get
-        ;; unrecoverably closed
-        conn (sql-jdbc.execute/try-ensure-open-conn! driver outer-conn :force-context-local? true)]
+        ;; An open listing result set must survive even if the probe connection closes.
+        conn (sql-jdbc.execute/try-ensure-open-conn! driver outer-conn :force-context-local? (not reuse-connection?))]
     (log/debugf "have-select-privilege? sql-jdbc: Checking for SELECT privileges for %s"
                 (pr-table table-schema table-name))
     (try
@@ -142,10 +139,19 @@
                  (.rollback conn))
                (catch Throwable _))
           (cond
-            (or allow? is-open)               allow?
-            (not retry?)                      (sql-jdbc.sync.interface/have-select-privilege? driver conn table-schema table-name :retry? true)
-            (database-reachable? driver conn) (probe-completes? driver conn sql-args)
-            :else                             (throw e)))))))
+            (or allow? is-open)
+            allow?
+
+            (not retry?)
+            (sql-jdbc.sync.interface/have-select-privilege? driver conn table-schema table-name
+                                                            :retry? true
+                                                            :reuse-connection? reuse-connection?)
+
+            (database-reachable? driver conn)
+            (probe-completes? driver conn sql-args)
+
+            :else
+            (throw e)))))))
 
 (defn- jdbc-get-tables
   [driver ^DatabaseMetaData metadata catalog schema-pattern tablename-pattern types]

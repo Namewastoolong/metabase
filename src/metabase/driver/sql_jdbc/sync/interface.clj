@@ -30,8 +30,10 @@
 (defmulti have-select-privilege?
   "Check if we have SELECT privileges for given `table`.
 
+  Pass `:reuse-connection? true` to the default implementation only after closing all listing result sets.
   Default impl is in [[metabase.driver.sql-jdbc.sync.describe-database]]."
-  {:added "0.37.1" :arglists '([driver ^java.sql.Connection connection ^String table-schema ^String table-name])}
+  {:added    "0.37.1"
+   :arglists '([driver ^java.sql.Connection connection ^String table-schema ^String table-name & options])}
   driver/dispatch-on-initialized-driver
   :hierarchy #'driver/hierarchy)
 

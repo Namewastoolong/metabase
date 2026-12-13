@@ -627,27 +627,22 @@
   (or (instance? SQLTimeoutException e)
       (= exceeded-time-limit-error-code (.getErrorCode e))))
 
-(defn- describe-schema
-  "Return metadata for tables that pass the SELECT privilege check in the given catalog and schema."
+(defn- schema-tables
+  "Return a reducible of table metadata in the given catalog and schema."
   [driver conn catalog schema]
   (let [sql (describe-schema-sql driver catalog schema)]
-    (log/tracef "Running statement in describe-schema for %s.%s" catalog schema)
-    (into #{}
-          (keep (fn [{table-name :table}]
-                  (when (sql-jdbc.sync/have-select-privilege? driver conn schema table-name)
-                    {:name table-name, :schema schema})))
-          (jdbc/reducible-query {:connection conn} sql))))
+    (log/tracef "Listing tables in %s.%s" catalog schema)
+    (eduction (map (fn [{table-name :table}]
+                     {:name table-name, :schema schema}))
+              (jdbc/reducible-query {:connection conn} sql))))
 
-(defn- all-schemas
-  "Gets a set of maps for all tables in all schemas in the given `catalog`. Adapted from the legacy Presto driver
-  implementation."
+(defn- catalog-schemas
+  "Return the schema names to sync in the given catalog."
   [driver conn catalog]
   (let [sql (describe-catalog-sql driver catalog)]
-    (log/tracef "Running statement in all-schemas for catalog %s" catalog)
+    (log/tracef "Listing schemas in catalog %s" catalog)
     (into []
-          (map (fn [{:keys [schema]}]
-                 (when-not (contains? excluded-schemas schema)
-                   (describe-schema driver conn catalog schema))))
+          (comp (map :schema) (remove excluded-schemas))
           (jdbc/reducible-query {:connection conn} sql))))
 
 (defmethod driver/describe-database* :presto-jdbc
@@ -658,9 +653,14 @@
      database
      nil
      (fn [^Connection conn]
-       (let [schemas (if schema #{(describe-schema driver conn catalog schema)}
-                         (all-schemas driver conn catalog))]
-         {:tables (reduce set/union #{} schemas)})))))
+       ;; Close the listings before probing so sync can reuse this checkout even with a one-connection pool.
+       (let [schemas (if schema [schema] (catalog-schemas driver conn catalog))
+             tables  (into [] (mapcat #(schema-tables driver conn catalog %)) schemas)]
+         {:tables (into #{}
+                        (filter (fn [{:keys [name schema]}]
+                                  (sql-jdbc.sync/have-select-privilege? driver conn schema name
+                                                                        :reuse-connection? true)))
+                        tables)})))))
 
 (defn- column->field
   [database-pos {:keys [column type comment]}]

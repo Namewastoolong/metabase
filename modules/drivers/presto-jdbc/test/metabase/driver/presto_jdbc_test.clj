@@ -24,6 +24,7 @@
    [metabase.warehouses.core :as warehouses]
    [toucan2.core :as t2])
   (:import
+   (com.mchange.v2.c3p0 ComboPooledDataSource)
    (com.sun.net.httpserver HttpExchange HttpHandler HttpServer)
    (java.io File)
    (java.net InetSocketAddress)
@@ -258,12 +259,20 @@
                          (format "CREATE TABLE %s.dropped_table (pk INTEGER)" schema)
                          (format "CREATE VIEW %s.broken_view AS SELECT pk FROM %s.dropped_table" schema schema)
                          (format "DROP TABLE %s.dropped_table" schema)])
-          (mt/with-temp [:model/Database db {:engine  :presto-jdbc
-                                             :name    "Temp Presto JDBC unreadable tables DB"
-                                             :details (assoc (clone-db-details) :schema schema)}]
-            (is (= #{{:name "readable_table", :schema schema}
-                     {:name "readable_view", :schema schema}}
-                   (:tables (driver/describe-database :presto-jdbc (driver.u/ensure-lib-database db))))))
+          (let [details (assoc (clone-db-details) :schema schema)]
+            (mt/with-temp-env-var-value! [mb-jdbc-data-warehouse-max-connection-pool-size "1"
+                                          mb-jdbc-data-warehouse-connection-pool-checkout-timeout-ms "5000"]
+              (mt/with-temp [:model/Database db {:engine  :presto-jdbc
+                                                 :name    "Temp Presto JDBC unreadable tables DB"
+                                                 :details details}]
+                (let [database (driver.u/ensure-lib-database db)
+                      ^ComboPooledDataSource pool (:datasource (sql-jdbc.conn/db->pooled-connection-spec database))]
+                  (is (= 1 (.getMaxPoolSize pool)))
+                  (is (= #{{:name "readable_table", :schema schema}
+                           {:name "readable_view", :schema schema}}
+                         (:tables (driver/describe-database :presto-jdbc database))))
+                  (is (zero? (.getNumFailedCheckoutsDefaultUser pool))
+                      "Discovery can probe tables without waiting for a second connection")))))
           (finally
             (execute-ddl! drop-all)))))))
 
