@@ -28,7 +28,7 @@
    (com.sun.net.httpserver HttpExchange HttpHandler HttpServer)
    (java.io EOFException File UncheckedIOException)
    (java.net InetSocketAddress)
-   (java.sql DriverManager PreparedStatement SQLException SQLTimeoutException)
+   (java.sql DriverManager PreparedStatement SQLException SQLTimeoutException SQLTransientConnectionException)
    (java.util Properties)))
 
 (set! *warn-on-reflection* true)
@@ -295,7 +295,12 @@
                                         (setQueryTimeout [_ _seconds])
                                         (execute [_] (throw failure))
                                         (close [_] (throw close-failure))))]
-          (is (identical? failure (sync/sync-db-metadata! (:id db)))))
+          (let [error (try
+                        (sync/sync-db-metadata! (:id db))
+                        (catch SQLTransientConnectionException e
+                          e))]
+            (is (and (instance? SQLTransientConnectionException error)
+                     (identical? failure (ex-cause error))))))
         (is (= [close-failure] (vec (.getSuppressed failure))))
         (is (true? (t2/select-one-fn :active :model/Table :id (:id table))))))))
 

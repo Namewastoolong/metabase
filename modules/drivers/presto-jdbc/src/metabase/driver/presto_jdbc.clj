@@ -39,6 +39,7 @@
     ResultSetMetaData
     SQLException
     SQLTimeoutException
+    SQLTransientConnectionException
     Types)
    (java.time
     LocalDateTime
@@ -650,10 +651,11 @@
           (comp (map :schema) (remove excluded-schemas))
           (jdbc/reducible-query {:connection conn} sql))))
 
-(defn- probe-transport-error?
+(defn- probe-transport-error
   [e]
   ;; Presto JDBC's isValid only checks whether the connection has been closed locally.
-  (perf/some #(instance? IOException %) (u/full-exception-chain e)))
+  (when (perf/some #(instance? IOException %) (u/full-exception-chain e))
+    (SQLTransientConnectionException. (ex-message e) "08006" e)))
 
 (defmethod driver/describe-database* :presto-jdbc
   [driver database]
@@ -670,7 +672,7 @@
                         (filter (fn [{:keys [name schema]}]
                                   (sql-jdbc.sync/have-select-privilege? driver conn schema name
                                                                         :reuse-connection? true
-                                                                        :abort-on-error? probe-transport-error?)))
+                                                                        :probe-abort-error probe-transport-error)))
                         tables)})))))
 
 (defn- column->field
