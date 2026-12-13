@@ -10,7 +10,6 @@
    [metabase.driver.presto-jdbc :as presto-jdbc]
    [metabase.driver.sql-jdbc.connection :as sql-jdbc.conn]
    [metabase.driver.sql-jdbc.execute :as sql-jdbc.execute]
-   [metabase.driver.sql-jdbc.sync.common :as sql-jdbc.sync.common]
    [metabase.driver.sql.query-processor :as sql.qp]
    [metabase.driver.util :as driver.u]
    [metabase.lib.core :as lib]
@@ -26,9 +25,9 @@
    [toucan2.core :as t2])
   (:import
    (com.sun.net.httpserver HttpExchange HttpHandler HttpServer)
-   (java.io EOFException File UncheckedIOException)
+   (java.io File UncheckedIOException)
    (java.net InetSocketAddress)
-   (java.sql DriverManager PreparedStatement SQLException SQLTimeoutException SQLTransientConnectionException)
+   (java.sql DriverManager SQLException SQLTimeoutException SQLTransientConnectionException)
    (java.util Properties)))
 
 (set! *warn-on-reflection* true)
@@ -279,30 +278,78 @@
           (finally
             (execute-ddl! drop-all)))))))
 
+(defn- do-with-presto-transport-failure!
+  "Run `f` with a Presto endpoint that drops the probe response and fails statement cleanup."
+  [f]
+  (let [server (HttpServer/create (InetSocketAddress. "127.0.0.1" 0) 0)
+        port   (.getPort (.getAddress server))
+        listings (atom #{})]
+    (.createContext server "/"
+                    (reify HttpHandler
+                      (handle [_ exchange]
+                        (with-open [^HttpExchange exchange exchange]
+                          (let [sql (String. (.readAllBytes (.getRequestBody exchange)) "UTF-8")
+                                [command arg statement] (str/split sql #"\s+" 4)
+                                listing? (or (str/starts-with? sql "SHOW TABLES")
+                                             (and (= command "EXECUTE") (contains? @listings arg)))]
+                            (when (and (= command "PREPARE") (str/includes? sql "SHOW TABLES"))
+                              (swap! listings conj arg))
+                            (cond
+                              (and (= command "EXECUTE") (not listing?))
+                              nil
+
+                              (and (= command "DEALLOCATE") (not (contains? @listings statement)))
+                              (.sendResponseHeaders exchange 502 -1)
+
+                              :else
+                              (let [response (merge {:id       "query"
+                                                     :infoUri  (str "http://127.0.0.1:" port "/info")
+                                                     :stats    {:state "FINISHED"}
+                                                     :warnings []}
+                                                    (if listing?
+                                                      {:columns [{:name "Table", :type "varchar",
+                                                                  :typeSignature {:rawType "varchar", :arguments []}}]
+                                                       :data    [["readable"]]}
+                                                      {:columns [], :updateType "PREPARE"}))
+                                    body     (.getBytes ^String (json/encode response) "UTF-8")]
+                                (.set (.getResponseHeaders exchange) "Content-Type" "application/json")
+                                (.sendResponseHeaders exchange 200 (alength body))
+                                (with-open [out (.getResponseBody exchange)]
+                                  (.write out body)))))))))
+    (.start server)
+    (try
+      (f port)
+      (finally
+        (.stop server 0)))))
+
 (deftest sync-preserves-tables-on-probe-transport-error-test
   (mt/test-driver :presto-jdbc
-    (let [details       (assoc (clone-db-details) :schema "default")
-          failure       (SQLException. "Error executing query" (UncheckedIOException. (EOFException.)))
-          close-failure (SQLException. "Error deallocating statement")]
-      (mt/with-temp [:model/Database db {:engine :presto-jdbc, :details details}
-                     :model/Table table {:db_id  (:id db)
-                                         :schema "default"
-                                         :name   "test_data_venues"
-                                         :active true}]
-        (mt/with-dynamic-fn-redefs [sql-jdbc.sync.common/prepare-statement
-                                    (fn [& _]
-                                      (reify PreparedStatement
-                                        (setQueryTimeout [_ _seconds])
-                                        (execute [_] (throw failure))
-                                        (close [_] (throw close-failure))))]
-          (let [error (try
-                        (sync/sync-db-metadata! (:id db))
-                        (catch SQLTransientConnectionException e
-                          e))]
-            (is (and (instance? SQLTransientConnectionException error)
-                     (identical? failure (ex-cause error))))))
-        (is (= [close-failure] (vec (.getSuppressed failure))))
-        (is (true? (t2/select-one-fn :active :model/Table :id (:id table))))))))
+    (do-with-presto-transport-failure!
+     (fn [port]
+       (mt/with-temp [:model/Database db {:engine  :presto-jdbc
+                                          :details {:host    "127.0.0.1"
+                                                    :port    port
+                                                    :user    "test"
+                                                    :ssl     false
+                                                    :catalog "test_data"
+                                                    :schema  "default"}}
+                      :model/Table table {:db_id  (:id db)
+                                          :schema "default"
+                                          :name   "readable"
+                                          :active true}]
+         (mt/with-prometheus-system! [_ system]
+           (let [labels  {:driver "presto-jdbc"}
+                 initial (or (mt/metric-value system :metabase-sync/failures labels) 0)
+                 error   (try
+                           (sync/sync-db-metadata! (:id db))
+                           nil
+                           (catch SQLTransientConnectionException e e))
+                 cause   (some-> error ex-cause)]
+             (is (instance? SQLTransientConnectionException error))
+             (is (instance? UncheckedIOException (some-> cause ex-cause)))
+             (is (= 1 (some-> ^Throwable cause .getSuppressed alength)))
+             (is (= (inc initial) (mt/metric-value system :metabase-sync/failures labels)))))
+         (is (true? (t2/select-one-fn :active :model/Table :id (:id table)))))))))
 
 (deftest ^:parallel test-database-connection-test
   (mt/test-driver :presto-jdbc

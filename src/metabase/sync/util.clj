@@ -346,14 +346,16 @@
                          (with-db-logging-disabled
                           (sync-in-context database
                                            (partial do-with-error-handling (format "Error in sync step %s" message) f))))))
+              record-failure! #(analytics/inc! :metabase-sync/failures {:driver (name (:engine database))})
               result (try
                        (database-routing/with-anonymous-router-access (sync-fn))
                        (catch Throwable e
+                         (record-failure!)
                          (when (#{:sync :sync-metadata} operation)
                            (set-initial-database-sync-aborted! database e))
                          (throw e)))]
           (when (instance? Throwable result)
-            (analytics/inc! :metabase-sync/failures {:driver (name (:engine database))}))
+            (record-failure!))
           result)))))
 
 (mu/defn do-sync-operation

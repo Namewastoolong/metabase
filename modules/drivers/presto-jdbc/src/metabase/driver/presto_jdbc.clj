@@ -652,10 +652,10 @@
           (jdbc/reducible-query {:connection conn} sql))))
 
 (defn- probe-transport-error
-  [e]
+  [^Throwable e]
   ;; Presto JDBC's isValid only checks whether the connection has been closed locally.
   (when (perf/some #(instance? IOException %) (u/full-exception-chain e))
-    (SQLTransientConnectionException. (ex-message e) "08006" e)))
+    (SQLTransientConnectionException. ^String (ex-message e) "08006" e)))
 
 (defmethod driver/describe-database* :presto-jdbc
   [driver database]
