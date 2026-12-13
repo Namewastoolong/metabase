@@ -321,6 +321,11 @@
 
 (declare set-initial-database-sync-aborted!)
 
+(defn record-sync-failure!
+  "Increment the sync failure counter for the database's driver."
+  [database]
+  (analytics/inc! :metabase-sync/failures {:driver (name (:engine database))}))
+
 (mu/defn- do-sync-operation*
   "Shared core of [[do-sync-operation]] and [[do-explicit-sync-operation]]. Runs the sync work `f`
   wrapped in the surrounding machinery (task-history, events, logging, duplicate-op prevention).
@@ -346,16 +351,14 @@
                          (with-db-logging-disabled
                           (sync-in-context database
                                            (partial do-with-error-handling (format "Error in sync step %s" message) f))))))
-              record-failure! #(analytics/inc! :metabase-sync/failures {:driver (name (:engine database))})
               result (try
                        (database-routing/with-anonymous-router-access (sync-fn))
                        (catch Throwable e
-                         (record-failure!)
                          (when (#{:sync :sync-metadata} operation)
                            (set-initial-database-sync-aborted! database e))
                          (throw e)))]
           (when (instance? Throwable result)
-            (record-failure!))
+            (record-sync-failure! database))
           result)))))
 
 (mu/defn do-sync-operation

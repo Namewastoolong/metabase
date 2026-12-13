@@ -332,24 +332,28 @@
                                                     :user    "test"
                                                     :ssl     false
                                                     :catalog "test_data"
-                                                    :schema  "default"}}
-                      :model/Table table {:db_id  (:id db)
-                                          :schema "default"
-                                          :name   "readable"
-                                          :active true}]
-         (mt/with-prometheus-system! [_ system]
-           (let [labels  {:driver "presto-jdbc"}
-                 initial (or (mt/metric-value system :metabase-sync/failures labels) 0)
-                 error   (try
-                           (sync/sync-db-metadata! (:id db))
-                           nil
-                           (catch SQLTransientConnectionException e e))
-                 cause   (some-> error ex-cause)]
-             (is (instance? SQLTransientConnectionException error))
-             (is (instance? UncheckedIOException (some-> cause ex-cause)))
-             (is (= 1 (some-> ^Throwable cause .getSuppressed alength)))
-             (is (= (inc initial) (mt/metric-value system :metabase-sync/failures labels)))))
-         (is (true? (t2/select-one-fn :active :model/Table :id (:id table)))))))))
+                                                    :schema  "default"}}]
+         (mt/with-db db
+           (mt/with-temp [:model/Table table {:db_id  (:id db)
+                                              :schema "default"
+                                              :name   "readable"
+                                              :active true}]
+             (mt/with-prometheus-system! [_ system]
+               (doseq [[mode sync!] [["metadata sync" sync/sync-db-metadata!]
+                                     ["full sync" sync/sync-database!]]]
+                 (testing mode
+                   (let [labels  {:driver "presto-jdbc"}
+                         initial (or (mt/metric-value system :metabase-sync/failures labels) 0)
+                         error   (try
+                                   (sync! (:id db))
+                                   nil
+                                   (catch SQLTransientConnectionException e e))
+                         cause   (some-> error ex-cause)]
+                     (is (instance? SQLTransientConnectionException error))
+                     (is (instance? UncheckedIOException (some-> cause ex-cause)))
+                     (is (= 1 (some-> ^Throwable cause .getSuppressed alength)))
+                     (is (= (inc initial) (mt/metric-value system :metabase-sync/failures labels)))
+                     (is (true? (t2/select-one-fn :active :model/Table :id (:id table)))))))))))))))
 
 (deftest ^:parallel test-database-connection-test
   (mt/test-driver :presto-jdbc

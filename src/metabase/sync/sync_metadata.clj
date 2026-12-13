@@ -81,6 +81,7 @@
                             ;; it without logging, so a caller that drops the exception (e.g. a `future`) leaves no
                             ;; other trace
                             (when (sync-util/transient-exception? e)
+                              (sync-util/record-sync-failure! database)
                               (log/warnf "Could not fetch metadata for %s: %s"
                                          (sync-util/name-for-logging database) (ex-message e)))
                             (sync-util/set-initial-database-sync-aborted! database e)
