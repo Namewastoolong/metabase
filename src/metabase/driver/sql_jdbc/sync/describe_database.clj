@@ -70,6 +70,21 @@
   "time to wait on the select probe query"
   15)
 
+(defn- with-probe-resource
+  "Close the resource without losing an exception from the probe body."
+  [^java.lang.AutoCloseable resource f]
+  (let [result (try
+                 (f resource)
+                 (catch Throwable e
+                   (try
+                     (.close resource)
+                     (catch Throwable close-error
+                       (when-not (identical? e close-error)
+                         (.addSuppressed e close-error))))
+                   (throw e)))]
+    (.close resource)
+    result))
+
 (defn- execute-select-probe-query
   "Execute the simple SELECT query defined above. The main goal here is to check whether we're able to execute a SELECT
   query against the Table in question -- we don't care about the results themselves -- so the query and the logic
@@ -77,17 +92,13 @@
   every Table on every sync."
   [driver ^Connection conn [sql & params]]
   {:pre [(string? sql)]}
-  (with-open [stmt (sql-jdbc.sync.common/prepare-statement driver conn sql params)]
-    ;; attempting to execute the SQL statement will throw an Exception if we don't have permissions; otherwise it will
-    ;; truthy whether or not it returns a ResultSet, but we can ignore that since we have enough info to proceed at
-    ;; this point.
-    (u.connection/set-query-timeout! stmt *select-probe-query-timeout-seconds*)
-    ;; Read the (empty) ResultSet to the end so the query completes before the statement closes. Presto cancels a
-    ;; query that is still running when its ResultSet closes, and that aborts the open transaction when autoCommit is
-    ;; off.
-    (when (.execute stmt)
-      (with-open [^ResultSet rs (.getResultSet stmt)]
-        (.next rs)))))
+  (with-probe-resource
+    (sql-jdbc.sync.common/prepare-statement driver conn sql params)
+    (fn [^java.sql.PreparedStatement stmt]
+      (u.connection/set-query-timeout! stmt *select-probe-query-timeout-seconds*)
+      ;; Drain the empty result so closing it does not cancel the query and abort the open Presto transaction.
+      (when (.execute stmt)
+        (with-probe-resource (.getResultSet stmt) (fn [^ResultSet rs] (.next rs)))))))
 
 (defn- pr-table [table-schema table-name]
   (str (when table-schema
