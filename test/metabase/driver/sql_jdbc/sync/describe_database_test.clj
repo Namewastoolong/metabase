@@ -373,7 +373,7 @@
           (is (= 1 probes))))
       (testing "a canceled probe keeps the table if the database becomes reachable after the retry"
         (let [attempts (atom 0)]
-          (with-redefs [sql-jdbc.describe-database/database-reachable? (constantly true)]
+          (mt/with-dynamic-fn-redefs [sql-jdbc.describe-database/database-reachable? (constantly true)]
             (let [[result probes] (run-retry-have-select-privilege!
                                    4
                                    (fn [_driver e] (instance? SQLTimeoutException e))
