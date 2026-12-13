@@ -10,6 +10,7 @@
    [metabase.driver.presto-jdbc :as presto-jdbc]
    [metabase.driver.sql-jdbc.connection :as sql-jdbc.conn]
    [metabase.driver.sql-jdbc.execute :as sql-jdbc.execute]
+   [metabase.driver.sql-jdbc.sync.describe-database :as sql-jdbc.describe-database]
    [metabase.driver.sql.query-processor :as sql.qp]
    [metabase.driver.util :as driver.u]
    [metabase.lib.core :as lib]
@@ -25,7 +26,7 @@
    [toucan2.core :as t2])
   (:import
    (com.sun.net.httpserver HttpExchange HttpHandler HttpServer)
-   (java.io File)
+   (java.io EOFException File UncheckedIOException)
    (java.net InetSocketAddress)
    (java.sql DriverManager SQLException SQLTimeoutException)
    (java.util Properties)))
@@ -277,6 +278,20 @@
                   (is (= 1 @checkouts))))))
           (finally
             (execute-ddl! drop-all)))))))
+
+(deftest sync-preserves-tables-on-probe-transport-error-test
+  (mt/test-driver :presto-jdbc
+    (let [details (assoc (clone-db-details) :schema "default")
+          failure (SQLException. "Error executing query" (UncheckedIOException. (EOFException.)))]
+      (mt/with-temp [:model/Database db {:engine :presto-jdbc, :details details}
+                     :model/Table table {:db_id  (:id db)
+                                         :schema "default"
+                                         :name   "test_data_venues"
+                                         :active true}]
+        (mt/with-dynamic-fn-redefs [sql-jdbc.describe-database/execute-select-probe-query
+                                    (fn [& _] (throw failure))]
+          (is (identical? failure (sync/sync-db-metadata! (:id db)))))
+        (is (true? (t2/select-one-fn :active :model/Table :id (:id table))))))))
 
 (deftest ^:parallel test-database-connection-test
   (mt/test-driver :presto-jdbc

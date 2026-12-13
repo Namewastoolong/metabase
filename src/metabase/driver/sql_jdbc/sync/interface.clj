@@ -31,6 +31,7 @@
   "Check if we have SELECT privileges for given `table`.
 
   Pass `:reuse-connection? true` to the default implementation only after closing all listing result sets.
+  Pass `:abort-on-error?` to rethrow a probe exception when the predicate returns truthy.
   Default impl is in [[metabase.driver.sql-jdbc.sync.describe-database]]."
   {:added    "0.37.1"
    :arglists '([driver ^java.sql.Connection connection ^String table-schema ^String table-name & options])}

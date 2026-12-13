@@ -27,10 +27,11 @@
    [metabase.util.honey-sql-2 :as h2x]
    [metabase.util.i18n :refer [trs]]
    [metabase.util.log :as log]
-   [metabase.util.performance :refer [select-keys]])
+   [metabase.util.performance :as perf :refer [select-keys]])
   (:import
    (com.facebook.presto.jdbc PrestoConnection)
    (com.mchange.v2.c3p0 C3P0ProxyConnection)
+   (java.io IOException)
    (java.sql
     Connection
     PreparedStatement
@@ -649,6 +650,11 @@
           (comp (map :schema) (remove excluded-schemas))
           (jdbc/reducible-query {:connection conn} sql))))
 
+(defn- probe-transport-error?
+  [e]
+  ;; Presto JDBC's isValid only checks whether the connection has been closed locally.
+  (perf/some #(instance? IOException %) (u/full-exception-chain e)))
+
 (defmethod driver/describe-database* :presto-jdbc
   [driver database]
   (let [{:keys [catalog schema]} (driver.conn/effective-details database)]
@@ -663,7 +669,8 @@
          {:tables (into #{}
                         (filter (fn [{:keys [name schema]}]
                                   (sql-jdbc.sync/have-select-privilege? driver conn schema name
-                                                                        :reuse-connection? true)))
+                                                                        :reuse-connection? true
+                                                                        :abort-on-error? probe-transport-error?)))
                         tables)})))))
 
 (defn- column->field

@@ -101,15 +101,18 @@
 
 (defn- recovery-probe-allows-table?
   "Whether the probe completes or is canceled on the connection that replaced the closed `conn`."
-  [driver conn sql-args]
+  [driver conn sql-args abort-on-error?]
   (try
     (execute-select-probe-query driver (sql-jdbc.execute/try-ensure-open-conn! driver conn) sql-args)
     true
     (catch Throwable e
+      (when (and abort-on-error? (abort-on-error? e))
+        (throw e))
       (driver/query-canceled? driver e))))
 
 (defmethod sql-jdbc.sync.interface/have-select-privilege? :sql-jdbc
-  [driver ^Connection outer-conn table-schema table-name & {:keys [retry? reuse-connection?]}]
+  [driver ^Connection outer-conn table-schema table-name
+   & {:keys [retry? reuse-connection? abort-on-error?], :as options}]
   ;; Query completes = we have SELECT privileges
   ;; Query throws some sort of no permissions exception = no SELECT privileges
   (let [sql-args (simple-select-probe-query driver table-schema table-name)
@@ -130,25 +133,26 @@
               is-open (sql-jdbc.execute/is-conn-open? conn :check-valid? true)
 
               allow? (driver/query-canceled? driver e)]
-          (if allow?
-            (log/infof "%s: Assuming SELECT privileges: caught timeout exception" (pr-table table-schema table-name))
-            (log/debugf "%s: Assuming no SELECT privileges: caught exception: %s" (pr-table table-schema table-name) (ex-message e)))
-          ;; if the connection was closed this will throw an error and fail the sync loop so we prevent this error from
-          ;; affecting anything higher
+          ;; A failed probe can leave an open transaction in a failed state.
           (try (when-not (.getAutoCommit conn)
                  (.rollback conn))
                (catch Throwable _))
+          (when (and abort-on-error? (abort-on-error? e))
+            (throw e))
+          (if allow?
+            (log/infof "%s: Assuming SELECT privileges: query was canceled" (pr-table table-schema table-name))
+            (log/debugf "%s: Assuming no SELECT privileges: %s"
+                        (pr-table table-schema table-name) (ex-message e)))
           (cond
             (or allow? is-open)
             allow?
 
             (not retry?)
             (sql-jdbc.sync.interface/have-select-privilege? driver conn table-schema table-name
-                                                            :retry? true
-                                                            :reuse-connection? reuse-connection?)
+                                                            (assoc options :retry? true))
 
             (database-reachable? driver conn)
-            (recovery-probe-allows-table? driver conn sql-args)
+            (recovery-probe-allows-table? driver conn sql-args abort-on-error?)
 
             :else
             (throw e)))))))
