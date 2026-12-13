@@ -99,14 +99,14 @@
   [driver conn]
   (sql-jdbc.execute/is-conn-open? (sql-jdbc.execute/try-ensure-open-conn! driver conn) :check-valid? true))
 
-(defn- probe-completes?
-  "Whether the probe query `sql-args` completes on the connection that replaced the closed `conn`."
+(defn- recovery-probe-allows-table?
+  "Whether the probe completes or is canceled on the connection that replaced the closed `conn`."
   [driver conn sql-args]
   (try
     (execute-select-probe-query driver (sql-jdbc.execute/try-ensure-open-conn! driver conn) sql-args)
     true
-    (catch Throwable _
-      false)))
+    (catch Throwable e
+      (driver/query-canceled? driver e))))
 
 (defmethod sql-jdbc.sync.interface/have-select-privilege? :sql-jdbc
   [driver ^Connection outer-conn table-schema table-name & {:keys [retry? reuse-connection?]}]
@@ -148,7 +148,7 @@
                                                             :reuse-connection? reuse-connection?)
 
             (database-reachable? driver conn)
-            (probe-completes? driver conn sql-args)
+            (recovery-probe-allows-table? driver conn sql-args)
 
             :else
             (throw e)))))))

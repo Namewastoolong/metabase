@@ -616,6 +616,10 @@
 ;;; |                                                      Sync                                                      |
 ;;; +----------------------------------------------------------------------------------------------------------------+
 
+(def ^:private user-canceled-error-code
+  "Presto's `USER_CANCELED` error code."
+  3)
+
 (def ^:private exceeded-time-limit-error-code
   "Presto's `EXCEEDED_TIME_LIMIT` error code."
   131075)
@@ -625,7 +629,7 @@
   ;; The Presto JDBC driver sets query_max_run_time from Statement.setQueryTimeout.
   ;; When that limit expires, Presto reports a plain SQLException with EXCEEDED_TIME_LIMIT.
   (or (instance? SQLTimeoutException e)
-      (= exceeded-time-limit-error-code (.getErrorCode e))))
+      (contains? #{user-canceled-error-code exceeded-time-limit-error-code} (.getErrorCode e))))
 
 (defn- schema-tables
   "Return a reducible of table metadata in the given catalog and schema."
