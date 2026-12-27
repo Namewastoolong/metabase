@@ -1,5 +1,5 @@
 (ns metabase.transform-table-remapping.settings
-  "Settings of table remapping."
+  "Settings of table remapping: the global switch, and where the replacement tables of each database go."
   (:require
    [metabase.settings.core :refer [defsetting]]
    [metabase.util.i18n :refer [deferred-tru]]))
@@ -14,3 +14,23 @@
   :visibility :admin-write-authed-read
   :export?    false
   :audit      :getter)
+
+(defsetting database-transform-table-remapping-enabled
+  (deferred-tru "Whether transforms can write to replacement tables in this database. The tables are in the schema `database-transform-table-remapping-schema`.")
+  :type           :boolean
+  :default        false
+  :feature        :transform-table-remapping
+  :driver-feature :schemas
+  :visibility     :authenticated
+  :export?        false
+  :database-local :only)
+
+(defsetting database-transform-table-remapping-schema
+  (deferred-tru "The schema of the replacement tables in this database. Changing it does not affect existing table remappings.")
+  :type           :string
+  :encryption     :no
+  :feature        :transform-table-remapping
+  :driver-feature :schemas
+  :visibility     :authenticated
+  :export?        false
+  :database-local :only)
