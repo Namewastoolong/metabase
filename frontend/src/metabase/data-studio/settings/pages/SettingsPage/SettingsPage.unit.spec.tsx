@@ -12,7 +12,11 @@ import { createMockState } from "__support__/state";
 import { renderWithProviders, screen, waitFor } from "__support__/ui";
 import { UndoListing } from "metabase/common/components/UndoListing";
 import { Route } from "metabase/router";
-import { createMockSettings, createMockUser } from "metabase-types/api/mocks";
+import {
+  createMockSettings,
+  createMockTokenFeatures,
+  createMockUser,
+} from "metabase-types/api/mocks";
 
 import { SettingsPage } from "./SettingsPage";
 
@@ -22,16 +26,21 @@ interface SetupOpts {
   isAdmin?: boolean;
   transformsEnabled?: boolean;
   transformsSetupComplete?: boolean;
+  hasTransformTableRemapping?: boolean;
 }
 
 const setup = ({
   isAdmin = true,
   transformsEnabled = false,
   transformsSetupComplete = true,
+  hasTransformTableRemapping = false,
 }: SetupOpts = {}) => {
   const settingsValues = createMockSettings({
     "transforms-enabled": transformsEnabled,
     "transforms-setup-complete": transformsSetupComplete,
+    "token-features": createMockTokenFeatures({
+      "transform-table-remapping": hasTransformTableRemapping,
+    }),
   });
 
   setupSettingsEndpoints([]);
@@ -131,5 +140,42 @@ describe("SettingsPage", () => {
     expect(
       await screen.findByText("Failed to update setting"),
     ).toBeInTheDocument();
+  });
+
+  it("should turn on table remapping", async () => {
+    setup({ hasTransformTableRemapping: true });
+    setupUpdateSettingEndpoint();
+
+    const toggle = screen.getByRole("switch", {
+      name: "Transform table remapping",
+    });
+    expect(toggle).not.toBeChecked();
+    await userEvent.click(toggle);
+
+    await waitFor(async () => {
+      expect(await findRequests("PUT")).toEqual([
+        expect.objectContaining({
+          url: expect.stringContaining(
+            "/api/setting/transform-table-remapping-enabled",
+          ),
+          body: { value: true },
+        }),
+      ]);
+    });
+    expect(toggle).toBeChecked();
+  });
+
+  it("should not show the table remapping setting without the feature", () => {
+    setup();
+    expect(
+      screen.queryByText("Transform table remapping"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("should not show the table remapping setting to people who are not admins", () => {
+    setup({ isAdmin: false, hasTransformTableRemapping: true });
+    expect(
+      screen.queryByText("Transform table remapping"),
+    ).not.toBeInTheDocument();
   });
 });

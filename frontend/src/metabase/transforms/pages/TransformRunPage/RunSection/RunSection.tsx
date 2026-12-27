@@ -6,6 +6,7 @@ import { t } from "ttag";
 import {
   skipToken,
   useCancelCurrentTransformRunMutation,
+  useGetDatabaseQuery,
   useListDagRunTransformRunsQuery,
   useListTransformJobsQuery,
   useRunTransformDagMutation,
@@ -16,9 +17,9 @@ import { ConfirmModal } from "metabase/common/components/ConfirmModal";
 import { Link } from "metabase/common/components/Link";
 import { TitleSection } from "metabase/common/data-studio/components/TitleSection";
 import { useMetadataToasts } from "metabase/common/hooks";
-import { getCurrentWorktree } from "metabase/common/remote-sync/selectors";
 import { useSelector } from "metabase/redux";
 import { POLLING_INTERVAL } from "metabase/transforms/constants";
+import { getIsTransformTableRemappingEnabled } from "metabase/transforms/selectors";
 import { isActiveRunStatus } from "metabase/transforms/utils";
 import {
   Anchor,
@@ -35,7 +36,6 @@ import {
 import * as Urls from "metabase/urls";
 import { isResourceNotFoundError } from "metabase/utils/errors";
 import type {
-  RemoteSyncWorktree,
   Transform,
   TransformDagDirection,
   TransformDagRunId,
@@ -209,9 +209,8 @@ function RunButtonSection({ transform, onScheduled }: RunButtonSectionProps) {
   ] = useDisclosure(false);
   const [dagDirection, setDagDirection] =
     useState<TransformDagDirection | null>(null);
-  const worktree = useSelector(getCurrentWorktree);
   const isRunDisabled = transform.can_run === false;
-  const disabledReason = getRunDisabledReason({ worktree });
+  const disabledReason = useRunDisabledReason(transform);
 
   const handleRun = async () => {
     trackTransformTriggerManualRun({ transformId: transform.id });
@@ -302,14 +301,23 @@ function RunButtonSection({ transform, onScheduled }: RunButtonSectionProps) {
   );
 }
 
-type RunDisabledReasonOpts = {
-  worktree: RemoteSyncWorktree | null;
-};
+function useRunDisabledReason({ target, can_run }: Transform) {
+  const isRemappingEnabled = useSelector(getIsTransformTableRemappingEnabled);
+  const isDisabledByRemapping = can_run === false && isRemappingEnabled;
+  const { data: database } = useGetDatabaseQuery(
+    isDisabledByRemapping ? { id: target.database } : skipToken,
+  );
 
-function getRunDisabledReason({ worktree }: RunDisabledReasonOpts) {
-  if (worktree != null && !worktree.is_default) {
-    return t`Transforms can't be run in a worktree.`;
+  if (!isDisabledByRemapping || database == null) {
+    return null;
   }
+  if (!database.settings?.["database-transform-table-remapping-enabled"]) {
+    return t`Table remapping is turned off for the target database.`;
+  }
+  if (!database.settings["database-transform-table-remapping-schema"]) {
+    return t`The target database has no schema for table remapping.`;
+  }
+  return null;
 }
 
 type RunOutputSectionProps = {
