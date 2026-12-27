@@ -1,6 +1,9 @@
 import { createSelector } from "@reduxjs/toolkit";
 
-import { getIsCurrentWorktreeReadOnly } from "metabase/common/remote-sync/selectors";
+import {
+  getIsCurrentWorktreeReadOnly,
+  getIsDefaultWorktree,
+} from "metabase/common/remote-sync/selectors";
 import {
   getUser,
   getUserIsAdmin,
@@ -38,8 +41,9 @@ export const canReadPythonLibraries = hasTransformsPermission;
 
 export const canCreatePythonLibraries = canCreateTransforms;
 
-/** Whether transforms write to replacement tables, and queries read those. */
+/** Whether transforms write to replacement tables, and queries read those: always in a worktree, else by the setting. */
 export const getIsTransformTableRemappingEnabled = (state: State): boolean =>
+  !getIsDefaultWorktree(state) ||
   Boolean(getSetting(state, "transform-table-remapping-enabled"));
 
 export const getShouldShowTransformsUpsell = createSelector(

@@ -7,7 +7,7 @@
 (set! *warn-on-reflection* true)
 
 (defsetting transform-table-remapping-enabled
-  (deferred-tru "Whether transforms write to a replacement table instead of their target table. While this is on, everyone''s queries that read a target table read its replacement, if it has one. A transform can then run only if its target database has both `database-transform-table-remapping-enabled` and `database-transform-table-remapping-schema` set. Turning this off doesn''t delete the replacement tables.")
+  (deferred-tru "Whether transforms write to a replacement table instead of their target table. While this is on, everyone''s queries that read a target table read its replacement, if it has one. A transform can then run only if its target database has both `database-transform-table-remapping-enabled` and `database-transform-table-remapping-schema` set. Turning this off doesn''t delete the replacement tables. In worktrees, table remapping is always on.")
   :type       :boolean
   :default    false
   :feature    :transform-table-remapping

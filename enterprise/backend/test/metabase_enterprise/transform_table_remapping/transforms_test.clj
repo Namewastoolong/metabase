@@ -10,6 +10,7 @@
    [metabase.lib.core :as lib]
    [metabase.lib.metadata :as lib.metadata]
    [metabase.query-processor.test :as qp]
+   [metabase.remote-sync.worktree-test-util :as worktree.tu]
    [metabase.test :as mt]
    [metabase.test.util :as tu]
    [metabase.transform-table-remapping.core :as transform-table-remapping.core]
@@ -126,6 +127,32 @@
           (testing "the runs didn't write the original, which is read again without remapping"
             (without-remapping
              (is (= [[1]] (rows target))))))))))
+
+(deftest worktrees-always-use-remapping-test
+  (mt/test-driver :postgres
+    (transforms.tu/with-transform-cleanup! [{table-name :name :as target} (target-of "remap_wt")]
+      (worktree.tu/with-worktree [worktree-id]
+        (with-remapping! (remapping-settings)
+          (without-remapping
+           (mt/with-temp [:model/Transform main (transform target "SELECT 1 AS n")]
+             (run-transform! main))
+           (mdb/with-worktree-scope worktree-id
+             (mt/with-temp [:model/Transform {transform-id :id :as stored} (transform target "SELECT 2 AS n")]
+               (is (true? (:can_run (t2/hydrate stored :can_run))))
+               (run-transform! stored)
+               (is (= [[2]] (rows target)))
+               (testing "the replacement is named after the branch"
+                 (is (= [(#'transform-table-remapping.transforms/replacement-name
+                          "test-branch" (test-schema) table-name)]
+                        (map :to_table_name (remappings)))))
+               (testing "the transform doesn't get the table of the main app"
+                 (is (nil? (t2/select-one-fn :target_table_id :model/Transform :id transform-id))))
+               (testing "without the feature the run is refused, and doesn't write the original"
+                 (mt/with-premium-features #{:remote-sync :transforms-basic}
+                   (is (false? (:can_run (t2/hydrate stored :can_run))))
+                   (is (thrown-with-msg? clojure.lang.ExceptionInfo #"isn't set up" (run-transform! stored)))))))
+           (is (= [[1]] (rows target)))
+           (is (empty? (remappings)))))))))
 
 (deftest ^:mb/transforms-python-test python-transform-test
   (mt/test-drivers (mt/normal-driver-select {:+parent :sql, :+features [:transforms/python :schemas]})

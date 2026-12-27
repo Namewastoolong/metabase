@@ -21,6 +21,7 @@ import * as Urls from "metabase/urls";
 import type { TransformTableRemapping } from "metabase-types/api";
 import {
   createMockDatabase,
+  createMockRemoteSyncWorktree,
   createMockTransformTableRemapping,
   createMockTransformTableRemappingCreator,
   createMockUser,
@@ -64,6 +65,7 @@ const CARTS_REMAPPING = createMockTransformTableRemapping({
 type SetupOpts = {
   remappings?: TransformTableRemapping[];
   isAdmin?: boolean;
+  isDefaultWorktree?: boolean;
   isRemappingEnabled?: boolean;
   hasError?: boolean;
 };
@@ -71,6 +73,7 @@ type SetupOpts = {
 function setup({
   remappings = [],
   isAdmin = true,
+  isDefaultWorktree = true,
   isRemappingEnabled = true,
   hasError = false,
 }: SetupOpts = {}) {
@@ -94,7 +97,12 @@ function setup({
       withRouter: true,
       initialRoute: Urls.transformTableRemappingList(),
       storeInitialState: createMockState({
-        currentUser: createMockUser({ is_superuser: isAdmin }),
+        currentUser: createMockUser({
+          is_superuser: isAdmin,
+          worktree: createMockRemoteSyncWorktree({
+            is_default: isDefaultWorktree,
+          }),
+        }),
         settings: mockSettings({
           "transform-table-remapping-enabled": isRemappingEnabled,
         }),
@@ -174,6 +182,14 @@ describe("TransformTableRemappingListPage", () => {
     expect(
       screen.getByRole("link", { name: "Go to settings" }),
     ).toHaveAttribute("href", Urls.dataStudioSettings());
+  });
+
+  it("doesn't say that remapping is off in a worktree, where it is always on", async () => {
+    setup({ isDefaultWorktree: false, isRemappingEnabled: false });
+
+    expect(
+      await screen.findByText("No table remappings yet"),
+    ).toBeInTheDocument();
   });
 
   it("shows an error when the remappings do not load", async () => {

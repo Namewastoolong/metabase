@@ -25,6 +25,7 @@ import type {
 } from "metabase-types/api";
 import {
   createMockDatabase,
+  createMockRemoteSyncWorktree,
   createMockTransform,
   createMockTransformJob,
   createMockTransformRun,
@@ -154,6 +155,24 @@ describe("RunSection run button", () => {
 
     expect(
       await screen.findByRole("tooltip", { name: testCase.reason }),
+    ).toBeInTheDocument();
+  });
+
+  it("explains a disabled run in a worktree, where remapping is always on", async () => {
+    setup({
+      currentUser: createMockUser({ worktree: createMockRemoteSyncWorktree() }),
+      transform: DISABLED_TRANSFORM,
+    });
+
+    await waitFor(() => {
+      expect(fetchMock.callHistory.called("path:/api/database/1")).toBe(true);
+    });
+    await userEvent.hover(screen.getByTestId("run-button"));
+
+    expect(
+      await screen.findByRole("tooltip", {
+        name: "Table remapping is turned off for the target database.",
+      }),
     ).toBeInTheDocument();
   });
 
