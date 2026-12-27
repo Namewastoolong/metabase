@@ -1,20 +1,38 @@
 (ns metabase.transforms.execute
   (:require
    [metabase.indexes.models.table-index :as table-index]
+   [metabase.transform-table-remapping.core :as transform-table-remapping]
+   [metabase.transforms-base.interface :as transforms-base.i]
    [metabase.transforms-base.schema :as transforms-base.schema]
    [metabase.transforms-base.util :as transforms-base.u]
    [metabase.transforms.interface :as transforms.i]
    [metabase.transforms.schema :as transforms.schema]
+   [metabase.util.i18n :refer [tru]]
    [metabase.util.log :as log]
    [metabase.util.malli :as mu]))
 
 (set! *warn-on-reflection* true)
 
-(mu/defn- resolve-target :- ::transforms-base.schema/transform
-  "Apply the workspace target-rewrite hook before dispatch. On a workspaced child
+(mu/defn- resolve-remapped-target! :- ::transforms-base.schema/transform
+  "`transform` with the replacement of its target table as its `:target`, when the current worktree uses table remapping.
+  Creates the remapping when there is none, and throws a 400 when the settings of the Database don't allow one.
+  The stored checkpoint describes the original table, so the run rebuilds the replacement in full."
+  [{{:keys [schema], table-name :name} :target, :as transform} :- ::transforms.schema/transform]
+  (if-not (transform-table-remapping/enabled?)
+    transform
+    (let [replacement (or (transform-table-remapping/transform-target-replacement!
+                           (transforms-base.i/target-db-id transform) schema table-name)
+                          (throw (ex-info (tru "This transform can''t run: table remapping isn''t set up for its database.")
+                                          {:status-code 400})))]
+      (-> transform
+          (update :target merge replacement)
+          (assoc :remapped-target? true, :last_checkpoint_value nil)))))
+
+(mu/defn- resolve-target! :- ::transforms-base.schema/transform
+  "Apply [[resolve-remapped-target!]], then the workspace target-rewrite hook, before dispatch. On a workspaced child
   instance for `(:database target)`, the hook rewrites `:db`, `:schema` and `:name` to the
   workspace copy, and the canonical target is stashed as `:workspace-canonical-target`.
-  Nothing is recorded here: the run records the WorkspaceTableRemapping only once its write has
+  The WorkspaceTableRemapping is not recorded here: the run records it only once its write has
   returned (see [[transforms-base.u/record-workspace-target-remapping!]]).
   Off-workspace and OSS: no-op pass-through.
 
@@ -31,11 +49,12 @@
   `(:indexes target)` and `(:index-request-ids target)` at every table-creation seam, and stashes
   `:full-incremental-run?` so that (DB-backed) decision is made once and stays stable for the whole run."
   [transform :- ::transforms.schema/transform]
-  (let [requests (table-index/select-applicable-for-transform (:id transform))]
-    (-> (transforms-base.u/resolve-workspace-target transform)
-        (assoc-in [:target :indexes] (mapv :structured requests))
+  (let [requests (table-index/select-applicable-for-transform (:id transform))
+        resolved (transforms-base.u/resolve-workspace-target (resolve-remapped-target! transform))]
+    (-> resolved
+        (assoc-in [:target :indexes] (mapv #(transforms-base.u/physical-index resolved (:structured %)) requests))
         (assoc-in [:target :index-request-ids] (into [] (keep :id) requests))
-        (assoc :full-incremental-run? (transforms-base.u/full-incremental-run? transform)))))
+        (assoc :full-incremental-run? (transforms-base.u/full-incremental-run? resolved)))))
 
 (mu/defn execute! :- :nil
   "Run `transform` and sync its target table.
@@ -56,7 +75,7 @@
                                     (on-start run-id)))})]
      (try
        ;; the executors log their own failures at ERROR; this one happens before any executor runs
-       (transforms.i/execute! (try (resolve-target transform)
+       (transforms.i/execute! (try (resolve-target! transform)
                                    (catch Throwable t
                                      (log/errorf "Could not resolve the target of transform %s: %s"
                                                  (pr-str (:id transform)) (ex-message t))

@@ -24,6 +24,7 @@
    [metabase.search.core :as search]
    [metabase.serialization.core :as serialization]
    [metabase.staleness.core :as staleness]
+   [metabase.transform-table-remapping.core :as transform-table-remapping]
    [metabase.transforms-base.interface :as transforms-base.i]
    [metabase.transforms-base.ordering :as transforms-base.ordering]
    [metabase.transforms-base.util :as transforms-base.u]
@@ -286,6 +287,17 @@
 
 ;;; --------------------------------------------------- Hydration ----------------------------------------------------
 
+(mu/defn- runnable-target-pred :- [:=> [:cat ::instance] :boolean]
+  "A predicate of whether a run can write the target of a transform, one of `transforms`. When the current worktree uses
+  table remapping, the settings of the target Database must allow it."
+  [transforms :- [:sequential ::instance]]
+  (if-not (transform-table-remapping/enabled?)
+    (constantly true)
+    (let [database-ids (into [] (comp (keep transforms-base.i/target-db-id) (distinct)) transforms)
+          runnable-ids (transform-table-remapping/transform-table-remapping-database-ids database-ids)]
+      (fn [transform]
+        (contains? runnable-ids (transforms-base.i/target-db-id transform))))))
+
 (mu/defn- hydrate-permission
   "Attach a permission under `k` to each of `transforms` by calling `pred` with `models-cache` and `db-perms`, both
   prefetched once for the whole list, so checking N transforms doesn't issue a query per transform."
@@ -311,6 +323,18 @@
 (mr/def ::permission-key
   (into [:enum] (keys permission-preds)))
 
+(mu/defn- permission-pred :- ifn?
+  "The predicate of [[permission-preds]] for `k`, which for `:can_run` also requires a [[runnable-target-pred]]."
+  [k          :- ::permission-key
+   transforms :- [:sequential [:maybe ::instance]]]
+  (let [pred (permission-preds k)]
+    (if (= k :can_run)
+      (let [runnable-target? (runnable-target-pred (into [] (remove nil?) transforms))]
+        (fn [transform models-cache db-perms]
+          (and (runnable-target? transform)
+               (pred transform models-cache db-perms))))
+      pred)))
+
 (mu/defn assoc-permissions :- [:sequential [:maybe :map]]
   "Attach each of the permissions `ks` (`:can_read`, `:can_write`, `:can_query`, `:can_run`) to each of `transforms`.
   The answers come from the source models in `models-cache`, as [[transforms.u/prefetch-source-models]] loads them,
@@ -322,7 +346,7 @@
                    {:transforms {} :create-queries {}}
                    (prefetch-database-permissions (into [] (remove nil?) transforms)))]
     (reduce (fn [acc k]
-              (cond->> (hydrate-permission k acc models-cache db-perms (permission-preds k))
+              (cond->> (hydrate-permission k acc models-cache db-perms (permission-pred k transforms))
                 (= k :can_read) (mapv #(when % (vary-meta % assoc k (boolean (get % k)))))))
             (vec transforms)
             ks)))
@@ -349,8 +373,8 @@
   (hydrate-permissions transforms [:can_query]))
 
 (methodical/defmethod t2/batched-hydrate [:model/Transform :can_run]
-  "Whether the current user may run each of `transforms`: they can query it, and the request is in the default remote
-  sync worktree, the only one where transforms run."
+  "Whether the current user may run each of `transforms`: they can query it, the request is in the default
+  remote sync worktree, the only one where transforms run, and a run can write its target."
   [_model _k transforms]
   (hydrate-permissions transforms [:can_run]))
 
